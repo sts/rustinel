@@ -184,9 +184,15 @@ security_domain_controller_events = false
 #   state, such as the kernel offsets its probes read, with a plain syscall.
 #   eBPF programs can still write the maps. Turn it off
 #   only to edit maps with bpftool while debugging. Needs a restart.
-#   Agents before this option stop on an unknown [linux] section.
+#
+#   `ebpf_ring_scaling` grows the eBPF ring buffers with the number of
+#   possible CPUs. Hosts with up to 8 CPUs keep the minimum sizes either way.
+#   Turn it off to keep the minimum sizes, for example on a VM that reports
+#   far more possible than present CPUs. Needs a restart.
+#   Agents before these options stop on an unknown [linux] section.
 [linux]
 freeze_ebpf_maps = true
+ebpf_ring_scaling = true
 
 # 7. Atomic IOC Detection (Hashes, IPs, Domains, Path Regex)
 [ioc]

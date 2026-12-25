@@ -499,6 +499,7 @@ fn test_windows_etw_flush_default() {
 fn test_linux_defaults() {
     let cfg = AppConfig::default();
     assert!(cfg.linux.freeze_ebpf_maps);
+    assert!(cfg.linux.ebpf_ring_scaling);
 }
 
 #[test]
@@ -526,6 +527,7 @@ fn config_builder_uses_windows_etw_flush_default() {
     .expect("load default config");
 
     assert!(cfg.linux.freeze_ebpf_maps);
+    assert!(cfg.linux.ebpf_ring_scaling);
     assert_eq!(cfg.windows.etw_flush_interval_ms, 20);
     assert_eq!(cfg.windows.etw_process_flush_interval_ms, 5);
     assert!(!cfg.windows.etw_process_access);

@@ -60,8 +60,12 @@ struct SockAddrIn6 {
 }
 
 /// Ring buffer shared with the userspace loader for network events.
+///
+/// The loader raises the size to its per-CPU budget, see
+/// [`rustinel_ebpf_common::rings`].
 #[map]
-pub static NETWORK_RING: RingBuf = RingBuf::with_byte_size(256 * 1024, 0);
+pub static NETWORK_RING: RingBuf =
+    RingBuf::with_byte_size(rustinel_ebpf_common::rings::NETWORK_RING_MIN_BYTES, 0);
 
 /// Connect candidate a thread is currently inside, keyed by TID.
 ///

@@ -7,6 +7,7 @@ mod inventory;
 pub mod journal;
 mod map_freeze;
 pub mod paths;
+mod ring_sizing;
 mod syscall_cpus;
 pub mod task_btf;
 pub(crate) mod telemetry;

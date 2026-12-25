@@ -121,6 +121,7 @@ pub struct EbpfSensor {
     host: Arc<crate::state::HostState>,
     shutdown: Arc<AtomicBool>,
     freeze_maps: bool,
+    ring_scaling: bool,
 }
 
 impl EbpfSensor {
@@ -129,12 +130,19 @@ impl EbpfSensor {
             host,
             shutdown: Arc::new(AtomicBool::new(false)),
             freeze_maps: true,
+            ring_scaling: true,
         }
     }
 
     /// See `linux.freeze_ebpf_maps`.
     pub fn with_map_freeze(mut self, enabled: bool) -> Self {
         self.freeze_maps = enabled;
+        self
+    }
+
+    /// See `linux.ebpf_ring_scaling`.
+    pub fn with_ring_scaling(mut self, enabled: bool) -> Self {
+        self.ring_scaling = enabled;
         self
     }
     /// The sensor's own accounting, or `None` before a successful `start`.
@@ -149,6 +157,7 @@ impl EbpfSensor {
             host: Arc::new(crate::state::HostState::default()),
             shutdown: Arc::new(AtomicBool::new(false)),
             freeze_maps: true,
+            ring_scaling: true,
         }
     }
 }
@@ -210,6 +219,29 @@ impl Sensor for EbpfSensor {
             .override_global("FILE_TRACEPOINT_OFFSETS", &layouts.file, true)
             .override_global("DNS_TRACEPOINT_OFFSETS", &layouts.dns, true)
             .override_global("ACTIVITY_OFFSETS", &activity_offsets, true);
+        // Without scaling, or without a CPU count, every ring keeps the size
+        // compiled into the object.
+        let cpus = super::ring_sizing::possible_cpus();
+        if self.ring_scaling && cpus.is_none() {
+            warn!("possible CPU count unavailable; eBPF rings keep their minimum sizes");
+        }
+        let scale_cpus = if self.ring_scaling {
+            cpus.unwrap_or(1)
+        } else {
+            1
+        };
+        let mut ring_sizes = Vec::with_capacity(super::ring_sizing::RINGS.len());
+        for (name, min) in super::ring_sizing::RINGS {
+            let bytes = super::ring_sizing::scaled(min, scale_cpus);
+            loader.map_max_entries(name, bytes);
+            ring_sizes.push(format!("{name}={}KiB", bytes / 1024));
+        }
+        info!(
+            scaling = self.ring_scaling,
+            cpus = cpus.unwrap_or(0),
+            rings = %ring_sizes.join(" "),
+            "eBPF ring sizes"
+        );
         let mut bpf = LoadedEbpf {
             bpf: loader
                 .load(bytes)

@@ -91,10 +91,11 @@ unsafe fn tracepoint_offset(value: *const u32) -> usize {
 
 /// Ring buffer shared with the userspace loader for process events.
 ///
-/// The 1464-byte event leaves room for more than 2,800 queued events, including
-/// the measured 1,600-event burst that sized this buffer.
+/// The loader raises the size to its per-CPU budget, see
+/// [`rustinel_ebpf_common::rings`].
 #[map]
-pub static PROCESS_RING: RingBuf = RingBuf::with_byte_size(4 * 1024 * 1024, 0);
+pub static PROCESS_RING: RingBuf =
+    RingBuf::with_byte_size(rustinel_ebpf_common::rings::PROCESS_RING_MIN_BYTES, 0);
 
 /// Current execution identity by thread-group ID.
 #[map]

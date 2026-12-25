@@ -199,7 +199,10 @@ jobs:
           kernel-version: 5.10-main
           host-mount: .
           install-dependencies: true
-          cpu: 2
+          # More than 8 CPUs, so the eBPF rings grow past their minimum sizes
+          # (11 MiB at 12 CPUs) on a kernel that still charges eBPF maps to
+          # RLIMIT_MEMLOCK, which aya raises when a map creation hits it.
+          cpu: 12
           mem: 4G
           cmd: |
             uname -a

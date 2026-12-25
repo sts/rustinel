@@ -433,6 +433,11 @@ pub const CONFIG_OPTIONS: &[ConfigOption] = &[
     },
     // linux
     ConfigOption {
+        key: "linux.ebpf_ring_scaling",
+        default_note: None,
+        description: "Grow the eBPF ring buffers with the number of possible CPUs, so a busy many-core host loses fewer events to full rings. Hosts with up to 8 CPUs keep the minimum sizes either way. Turn it off to keep the minimum sizes everywhere, for example on a VM that reports far more possible than present CPUs. Needs a restart. See [telemetry.json](telemetry.md#linux_ebpf).",
+    },
+    ConfigOption {
         key: "linux.freeze_ebpf_maps",
         default_note: None,
         description: "Make the eBPF maps read-only through `bpf(2)` once the agent has started, so a privileged process cannot rewrite the sensor's state with a plain syscall. eBPF programs can still write them, the agent's own and any an attacker loads. Turn it off only to edit maps with `bpftool` while debugging. Needs a restart. See [Security model](security.md#scope).",

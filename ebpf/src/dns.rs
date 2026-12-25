@@ -204,8 +204,12 @@ struct PendingRecv {
 }
 
 /// Ring buffer shared with the userspace loader for DNS events.
+///
+/// The loader raises the size to its per-CPU budget, see
+/// [`rustinel_ebpf_common::rings`].
 #[map]
-pub static DNS_RING: RingBuf = RingBuf::with_byte_size(256 * 1024, 0);
+pub static DNS_RING: RingBuf =
+    RingBuf::with_byte_size(rustinel_ebpf_common::rings::DNS_RING_MIN_BYTES, 0);
 
 /// Per-CPU buffer: staging area for the outgoing `DnsEvent`.
 #[map]

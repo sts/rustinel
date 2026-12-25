@@ -135,6 +135,12 @@ The `alert_writer` entry counts alerts offered to the file writer, lines dropped
 | `userspace_dropped` | Decoded records that produced no event |
 | `unresolved_file_events` | File events dropped because their path could not be rebuilt |
 
+The rings grow with the number of possible CPUs, since every CPU can write to them at once.
+Up to 8 CPUs they keep their minimum sizes: process 4 MiB, file 1 MiB, network and DNS 256 KiB each.
+Above that they double with every doubling of the CPU count, up to 16 times: 64 MiB, 16 MiB, 4 MiB and 4 MiB from 128 CPUs on.
+The startup log line `eBPF ring sizes` shows the sizes in use.
+[`linux.ebpf_ring_scaling = false`](configuration.md#linux) keeps the minimum sizes on every host.
+
 `abi_version` and `features` list which kernel hooks are active or degraded.
 
 When the submission tracepoint is available and the counters can be read, `activity` contains an `io_uring_submissions` row.

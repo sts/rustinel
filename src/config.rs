@@ -627,6 +627,10 @@ pub struct LinuxConfig {
     /// `src/sensor/linux/map_freeze.rs`. Read once at startup: a frozen map
     /// stays frozen until the agent exits.
     pub freeze_ebpf_maps: bool,
+    /// Size the eBPF ring buffers from the possible CPU count; see
+    /// `src/sensor/linux/ring_sizing.rs`. Off keeps the sizes compiled into
+    /// the eBPF object. Read once at startup.
+    pub ebpf_ring_scaling: bool,
 }
 
 impl AppConfig {
@@ -749,7 +753,8 @@ impl AppConfig {
             .set_default("windows.etw_process_access", false)?
             .set_default("windows.security_domain_controller_events", false)?
             // Linux eBPF sensor
-            .set_default("linux.freeze_ebpf_maps", true)?;
+            .set_default("linux.freeze_ebpf_maps", true)?
+            .set_default("linux.ebpf_ring_scaling", true)?;
 
         let builder = builder.add_source(file_source);
         let environment_source = config::Environment::with_prefix("EDR")
@@ -1242,6 +1247,7 @@ impl Default for AppConfig {
             },
             linux: LinuxConfig {
                 freeze_ebpf_maps: true,
+                ebpf_ring_scaling: true,
             },
         };
 

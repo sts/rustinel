@@ -171,10 +171,11 @@ const FILE_KIND_INDEX_RESET: u32 = 6;
 
 /// Ring buffer shared with the userspace loader for file events.
 ///
-/// Sized to hold roughly a thousand `FileEvent`s, the same burst headroom the
-/// 96-byte-path layout had at 256 KiB.
+/// The loader raises the size to its per-CPU budget, see
+/// [`rustinel_ebpf_common::rings`].
 #[map]
-pub static FILE_RING: RingBuf = RingBuf::with_byte_size(1024 * 1024, 0);
+pub static FILE_RING: RingBuf =
+    RingBuf::with_byte_size(rustinel_ebpf_common::rings::FILE_RING_MIN_BYTES, 0);
 
 /// Per-thread pending file operation, keyed by TID.
 ///

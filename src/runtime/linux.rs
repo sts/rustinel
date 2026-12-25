@@ -14,7 +14,8 @@ use tokio::sync::mpsc::Sender;
 
 fn sensors(config: &AppConfig, host: &Arc<HostState>, mode: RunMode) -> SensorSet {
     let ebpf = EbpfSensor::with_host_state(Arc::clone(host))
-        .with_map_freeze(config.linux.freeze_ebpf_maps);
+        .with_map_freeze(config.linux.freeze_ebpf_maps)
+        .with_ring_scaling(config.linux.ebpf_ring_scaling);
     // Live and capture keep separate cursors, so a capture never moves the
     // position the agent resumes from.
     let journal = match mode {
