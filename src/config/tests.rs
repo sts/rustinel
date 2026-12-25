@@ -496,6 +496,12 @@ fn test_windows_etw_flush_default() {
 }
 
 #[test]
+fn test_linux_defaults() {
+    let cfg = AppConfig::default();
+    assert!(cfg.linux.freeze_ebpf_maps);
+}
+
+#[test]
 fn process_flush_is_independent_of_the_main_interval() {
     // Disabling the main session's handoff must not silently disable the
     // process session's, which is what collects `CommandLine` at all.
@@ -519,6 +525,7 @@ fn config_builder_uses_windows_etw_flush_default() {
     )
     .expect("load default config");
 
+    assert!(cfg.linux.freeze_ebpf_maps);
     assert_eq!(cfg.windows.etw_flush_interval_ms, 20);
     assert_eq!(cfg.windows.etw_process_flush_interval_ms, 5);
     assert!(!cfg.windows.etw_process_access);

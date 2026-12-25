@@ -218,6 +218,14 @@ The agent heartbeat file and whether it also goes to the alert webhooks.
 | --- | --- | --- |
 | `webhooks` | `false` | Also send each heartbeat line to the alert webhooks. The line is always written to `heartbeat.json.<date>` in the log directory. See [heartbeat](agent-health.md#heartbeat). |
 
+### `[linux]`
+
+The eBPF sensor. Read on every platform so one file can serve a mixed fleet, used only on Linux.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `freeze_ebpf_maps` | `true` | Make the eBPF maps read-only through `bpf(2)` once the agent has started, so a privileged process cannot rewrite the sensor's state with a plain syscall. eBPF programs can still write them, the agent's own and any an attacker loads. Turn it off only to edit maps with `bpftool` while debugging. Needs a restart. See [Security model](security.md#scope). |
+
 ### `[windows]`
 
 ETW delivery. Read on every platform so one file can serve a mixed fleet, used only on Windows.

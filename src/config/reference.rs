@@ -87,6 +87,10 @@ pub const CONFIG_SECTIONS: &[ConfigSection] = &[
         summary: "The agent heartbeat file and whether it also goes to the alert webhooks.",
     },
     ConfigSection {
+        name: "linux",
+        summary: "The eBPF sensor. Read on every platform so one file can serve a mixed fleet, used only on Linux.",
+    },
+    ConfigSection {
         name: "windows",
         summary: "ETW delivery. Read on every platform so one file can serve a mixed fleet, used only on Windows.",
     },
@@ -426,6 +430,12 @@ pub const CONFIG_OPTIONS: &[ConfigOption] = &[
         key: "windows.security_domain_controller_events",
         default_note: None,
         description: "Read the domain-controller Security events: 4768 and 4769 (Kerberos tickets), 4662 (directory object operation), 4742 (computer account changed), 4661 (SAM or directory handle), 4673 (privileged service called), 5137 and 5141 (directory object created, deleted). Off by default because a domain controller writes them at the rate of its Kerberos and directory traffic. The host must also audit them, see [Windows host logging](windows-logging.md#domain-controller-events).",
+    },
+    // linux
+    ConfigOption {
+        key: "linux.freeze_ebpf_maps",
+        default_note: None,
+        description: "Make the eBPF maps read-only through `bpf(2)` once the agent has started, so a privileged process cannot rewrite the sensor's state with a plain syscall. eBPF programs can still write them, the agent's own and any an attacker loads. Turn it off only to edit maps with `bpftool` while debugging. Needs a restart. See [Security model](security.md#scope).",
     },
 ];
 

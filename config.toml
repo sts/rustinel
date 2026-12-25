@@ -178,6 +178,16 @@ security_filtering_platform_connections = false
 security_long_tail_events = false
 security_domain_controller_events = false
 
+# 6d. Linux eBPF Sensor
+#   `freeze_ebpf_maps` makes the eBPF maps read-only through bpf(2) once the
+#   agent has started, so a privileged process cannot rewrite the sensor's
+#   state, such as the kernel offsets its probes read, with a plain syscall.
+#   eBPF programs can still write the maps. Turn it off
+#   only to edit maps with bpftool while debugging. Needs a restart.
+#   Agents before this option stop on an unknown [linux] section.
+[linux]
+freeze_ebpf_maps = true
+
 # 7. Atomic IOC Detection (Hashes, IPs, Domains, Path Regex)
 [ioc]
 enabled = true

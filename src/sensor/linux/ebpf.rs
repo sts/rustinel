@@ -5,8 +5,9 @@
 //! 1. Loads the eBPF object embedded at compile time (or from the path given
 //!    by `RUSTINEL_EBPF_OBJECT` for development overrides).
 //! 2. Loads and attaches the Linux telemetry eBPF programs.
-//! 3. Takes ownership of the ring-buffer maps.
-//! 4. Spawns a tokio task that polls all ring buffers and converts raw events
+//! 3. Freezes the maps it has finished writing, see [`super::map_freeze`].
+//! 4. Takes ownership of the ring-buffer maps.
+//! 5. Spawns a tokio task that polls all ring buffers and converts raw events
 //!    into [`RawEvent`] values for the shared pipeline.
 //!
 //! Requirements: Linux 5.8+ and eBPF privileges; runtime BTF enables task identity.
@@ -119,6 +120,7 @@ impl std::ops::DerefMut for LoadedEbpf {
 pub struct EbpfSensor {
     host: Arc<crate::state::HostState>,
     shutdown: Arc<AtomicBool>,
+    freeze_maps: bool,
 }
 
 impl EbpfSensor {
@@ -126,7 +128,14 @@ impl EbpfSensor {
         Self {
             host,
             shutdown: Arc::new(AtomicBool::new(false)),
+            freeze_maps: true,
         }
+    }
+
+    /// See `linux.freeze_ebpf_maps`.
+    pub fn with_map_freeze(mut self, enabled: bool) -> Self {
+        self.freeze_maps = enabled;
+        self
     }
     /// The sensor's own accounting, or `None` before a successful `start`.
     pub fn telemetry(&self) -> Option<crate::telemetry::LinuxEbpfSnapshot> {
@@ -139,6 +148,7 @@ impl EbpfSensor {
         Self {
             host: Arc::new(crate::state::HostState::default()),
             shutdown: Arc::new(AtomicBool::new(false)),
+            freeze_maps: true,
         }
     }
 }
@@ -465,6 +475,29 @@ impl Sensor for EbpfSensor {
             }
         }
 
+        // The last programs to load. Nothing may load after the freeze: see
+        // `ActivityMonitor::attach`.
+        let activity = activity::ActivityMonitor::attach(
+            &mut bpf,
+            io_uring.map(|(name, _)| name),
+            ia32.map(|_| ()),
+        );
+
+        // Every map the agent writes is written by now; see `map_freeze`.
+        if self.freeze_maps {
+            let freeze = super::map_freeze::freeze_maps(&bpf);
+            for (map, error) in &freeze.failed {
+                warn!(map, %error, "eBPF map left writable through bpf(2)");
+            }
+            info!(
+                frozen = freeze.frozen.len(),
+                failed = freeze.failed.len(),
+                "eBPF maps frozen"
+            );
+        } else {
+            warn!("linux.freeze_ebpf_maps is off: eBPF maps stay writable through bpf(2)");
+        }
+
         let process_ring: RingBuf<MapData> = RingBuf::try_from(
             bpf.take_map("PROCESS_RING")
                 .context("PROCESS_RING map not found in eBPF object")?,
@@ -485,11 +518,7 @@ impl Sensor for EbpfSensor {
             bpf.take_map("LINUX_EBPF_COUNTERS")
                 .context("LINUX_EBPF_COUNTERS map not found in eBPF object")?,
         )?;
-        let activity = activity::ActivityMonitor::attach(
-            &mut bpf,
-            io_uring.map(|(name, _)| name),
-            ia32.map(|_| ()),
-        )?;
+        let activity = activity.into_monitor(&mut bpf)?;
         bpf.counters().activate();
 
         // ── Spawn polling task ───────────────────────────────────────────────

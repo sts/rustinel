@@ -391,6 +391,7 @@ pub struct AppConfig {
     #[serde(default)]
     pub heartbeat: HeartbeatConfig,
     pub windows: WindowsConfig,
+    pub linux: LinuxConfig,
 }
 
 /// Scanner configuration (Sigma and YARA rules)
@@ -617,6 +618,17 @@ pub struct WindowsConfig {
     pub security_domain_controller_events: bool,
 }
 
+/// Linux sensor configuration. Like [`WindowsConfig`], it is present on every
+/// platform so one managed configuration can serve a mixed fleet.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct LinuxConfig {
+    /// Freeze the eBPF maps after startup so that no process, the agent
+    /// included, can rewrite them through `bpf(2)`; see
+    /// `src/sensor/linux/map_freeze.rs`. Read once at startup: a frozen map
+    /// stays frozen until the agent exits.
+    pub freeze_ebpf_maps: bool,
+}
+
 impl AppConfig {
     /// Load configuration from defaults, config.toml, and environment variables
     pub fn new() -> Result<Self, config::ConfigError> {
@@ -735,7 +747,9 @@ impl AppConfig {
             .set_default("windows.security_filtering_platform_connections", false)?
             .set_default("windows.security_long_tail_events", false)?
             .set_default("windows.etw_process_access", false)?
-            .set_default("windows.security_domain_controller_events", false)?;
+            .set_default("windows.security_domain_controller_events", false)?
+            // Linux eBPF sensor
+            .set_default("linux.freeze_ebpf_maps", true)?;
 
         let builder = builder.add_source(file_source);
         let environment_source = config::Environment::with_prefix("EDR")
@@ -1225,6 +1239,9 @@ impl Default for AppConfig {
                 security_long_tail_events: false,
                 etw_process_access: false,
                 security_domain_controller_events: false,
+            },
+            linux: LinuxConfig {
+                freeze_ebpf_maps: true,
             },
         };
 
