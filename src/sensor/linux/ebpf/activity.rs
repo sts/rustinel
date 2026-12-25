@@ -45,6 +45,10 @@ const IA32_FILE: SourceSpec = SourceSpec {
     index: IA32_FILE_ACTIVITY_INDEX,
 };
 
+fn applies_here(spec: &SourceSpec) -> bool {
+    spec.index != IA32_FILE_ACTIVITY_INDEX || cfg!(target_arch = "x86_64")
+}
+
 impl ActivityMonitor {
     pub(super) fn attach(
         bpf: &mut LoadedEbpf,
@@ -52,10 +56,13 @@ impl ActivityMonitor {
         ia32: Result<()>,
     ) -> Result<Self> {
         let mut sources = Vec::new();
-        for (spec, tracepoint) in [
+        let hooks = [
             (IO_URING, io_uring.map(|name| ("io_uring", name))),
             (IA32_FILE, ia32.map(|()| ("raw_syscalls", "sys_exit"))),
-        ] {
+        ];
+        // 32-bit x86 programs run only on an x86-64 host; elsewhere there is
+        // nothing to watch, not a missing hook.
+        for (spec, tracepoint) in hooks.into_iter().filter(|(spec, _)| applies_here(spec)) {
             let attached = tracepoint.and_then(|(category, name)| {
                 try_attach_tracepoint(bpf, spec.program, category, name)
             });
@@ -137,6 +144,15 @@ fn snapshot(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ia32_activity_applies_only_on_x86_64() {
+        assert!(super::applies_here(&super::IO_URING));
+        assert_eq!(
+            super::applies_here(&super::IA32_FILE),
+            cfg!(target_arch = "x86_64")
+        );
+    }
+
     use super::*;
 
     #[test]
