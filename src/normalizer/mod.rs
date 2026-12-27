@@ -18,7 +18,9 @@ use crate::sensor::{
     SensorAction,
 };
 use crate::state::container::ContainerResolution;
-use crate::state::{DnsCache, HostState, ProcessCache, ProcessMetadata, SidCache};
+use crate::state::{
+    Ancestor, Ancestors, DnsCache, HostState, ProcessCache, ProcessMetadata, SidCache,
+};
 use crate::utils::{convert_nt_to_dos, query_process_command_line};
 
 /// The slice of host state the normalizer reads and writes.
@@ -371,12 +373,19 @@ where
         if event.action == SensorAction::Start {
             if let Some(image) = fields.image.clone() {
                 let parent_pid = parse_optional_u32(fields.parent_process_id.as_deref());
+                let parent_key = event.parent_process_start_key.filter(|parent| {
+                    parent.pid != pid && Some(parent.pid) == parent_pid && parent.start_time != 0
+                });
+                let mut ancestors = Ancestors::default();
 
                 if let Some(parent) = event.parent_process_start_key.and_then(|key| {
                     self.state
                         .processes()
                         .get_metadata_by_key(key.pid, key.start_time)
                 }) {
+                    if parent_key.is_some() {
+                        ancestors = parent.ancestors_for_child();
+                    }
                     if fields.parent_image.is_none() {
                         fields.parent_image = Some(convert_nt_to_dos(&parent.image_name));
                         provenance.mark_derived("ParentImage");
@@ -422,17 +431,31 @@ where
                             provenance.inherit(&parent.provenance, "LogonId", "LogonId");
                         }
                     }
+                } else if let Some(saved) = parent_key
+                    .and_then(|parent| self.state.processes().saved_ancestors(pid, parent))
+                {
+                    // The parent has left the cache since this process was forked.
+                    ancestors = saved;
+                    if let Some(parent) = ancestors.first() {
+                        if fields.parent_image.is_none() && !parent.image.is_empty() {
+                            fields.parent_image = Some(convert_nt_to_dos(&parent.image));
+                            provenance.mark_derived("ParentImage");
+                            provenance.inherit(&parent.provenance, "Image", "ParentImage");
+                        }
+                        if fields.parent_command_line.is_none() && parent.command_line.is_some() {
+                            fields.parent_command_line.clone_from(&parent.command_line);
+                            provenance.mark_derived("ParentCommandLine");
+                            provenance.inherit(
+                                &parent.provenance,
+                                "CommandLine",
+                                "ParentCommandLine",
+                            );
+                        }
+                    }
                 }
 
                 if let Some(key) = event.process_start_key.filter(|key| key.pid == pid) {
-                    let processes = self.state.processes();
-                    let parent = event.parent_process_start_key.filter(|parent| {
-                        parent.pid != key.pid
-                            && Some(parent.pid) == parent_pid
-                            && parent.start_time != 0
-                    });
-                    let observed_at = SystemTime::now();
-                    processes.insert(
+                    self.state.processes().insert(
                         pid,
                         ProcessMetadata {
                             creation_time: key.start_time,
@@ -441,7 +464,7 @@ where
                             user: fields.user.clone(),
                             logon_id: fields.logon_id.clone(),
                             parent_pid,
-                            parent_start_time: parent
+                            parent_start_time: parent_key
                                 .and_then(|key| NonZeroU64::new(key.start_time)),
                             parent_image: fields.parent_image.clone(),
                             exec_path: fields.exec.as_ref().and_then(|exec| exec.exec_path.clone()),
@@ -457,14 +480,12 @@ where
                             file_version: fields.file_version.clone(),
                             current_directory: fields.current_directory.clone(),
                             integrity_level: fields.integrity_level.clone(),
+                            ancestors: ancestors.clone(),
                             provenance: provenance.clone(),
                         },
-                        observed_at,
+                        SystemTime::now(),
                     );
-                    if let Some(parent) = parent {
-                        fields.ancestry =
-                            self.process_ancestry(key, parent, observed_at, provenance);
-                    }
+                    fields.ancestry = project_ancestry(&ancestors, provenance);
                 } else {
                     self.state.record_attribution_loss();
                 }
@@ -474,47 +495,6 @@ where
         }
 
         Some(EventFields::ProcessCreation(fields))
-    }
-
-    fn process_ancestry(
-        &self,
-        child: ProcessStartKey,
-        parent: ProcessStartKey,
-        observed_at: SystemTime,
-        provenance: &mut Provenance,
-    ) -> Option<Box<ProcessAncestry>> {
-        let mut ancestry = ProcessAncestry::default();
-        self.state
-            .processes()
-            .visit_ancestors(child, parent, observed_at, |depth, ancestor| {
-                if !ancestor.image_name.is_empty() {
-                    ancestry.images.push(ancestor.image_name.clone());
-                    provenance.inherit(&ancestor.provenance, "Image", "AncestorImages");
-                    if depth == 1 {
-                        ancestry.grandparent_image = Some(ancestor.image_name.clone());
-                        provenance.mark_derived("GrandparentImage");
-                        provenance.inherit(&ancestor.provenance, "Image", "GrandparentImage");
-                    }
-                }
-                if depth == 1 {
-                    if let Some(command_line) =
-                        ancestor.command_line.as_ref().filter(|cmd| !cmd.is_empty())
-                    {
-                        ancestry.grandparent_command_line = Some(command_line.clone());
-                        provenance.mark_derived("GrandparentCommandLine");
-                        provenance.inherit(
-                            &ancestor.provenance,
-                            "CommandLine",
-                            "GrandparentCommandLine",
-                        );
-                    }
-                }
-            });
-        if !ancestry.images.is_empty() {
-            provenance.mark_derived("AncestorImages");
-        }
-        (!ancestry.images.is_empty() || ancestry.grandparent_command_line.is_some())
-            .then(|| Box::new(ancestry))
     }
 
     fn normalize_file(
@@ -741,7 +721,8 @@ where
         }
     }
 
-    /// Build and attach process context lazily for alert enrichment.
+    /// Attach the cached context of the process behind `event`, unless the
+    /// event already has it.
     pub fn enrich_process_context(
         &self,
         event: &mut NormalizedEvent,
@@ -778,6 +759,8 @@ where
             .state
             .processes()
             .get_metadata_by_key(process_start_key.pid, process_start_key.start_time)?;
+        let mut provenance = meta.provenance;
+        let ancestry = project_ancestry(&meta.ancestors, &mut provenance);
 
         Some((
             ProcessContext {
@@ -799,8 +782,9 @@ where
                 integrity_level: meta.integrity_level,
                 user: meta.user,
                 logon_id: meta.logon_id,
+                ancestry,
             },
-            meta.provenance,
+            provenance,
         ))
     }
 }
@@ -818,6 +802,41 @@ fn apply_container_resolution(fields: &mut ProcessCreationFields, resolution: Co
     };
 }
 
+/// Rule fields for a saved list of ancestors, with the limitations of the values.
+fn project_ancestry(
+    ancestors: &[Arc<Ancestor>],
+    provenance: &mut Provenance,
+) -> Option<Box<ProcessAncestry>> {
+    let mut ancestry = ProcessAncestry::default();
+    for ancestor in ancestors.iter().filter(|entry| !entry.image.is_empty()) {
+        ancestry.images.push(ancestor.image.clone());
+        provenance.mark_derived("AncestorImages");
+        provenance.inherit(&ancestor.provenance, "Image", "AncestorImages");
+    }
+    if let Some(grandparent) = ancestors.get(1) {
+        if !grandparent.image.is_empty() {
+            ancestry.grandparent_image = Some(grandparent.image.clone());
+            provenance.mark_derived("GrandparentImage");
+            provenance.inherit(&grandparent.provenance, "Image", "GrandparentImage");
+        }
+        if let Some(command_line) = grandparent
+            .command_line
+            .as_ref()
+            .filter(|value| !value.is_empty())
+        {
+            ancestry.grandparent_command_line = Some(command_line.clone());
+            provenance.mark_derived("GrandparentCommandLine");
+            provenance.inherit(
+                &grandparent.provenance,
+                "CommandLine",
+                "GrandparentCommandLine",
+            );
+        }
+    }
+    (!ancestry.images.is_empty() || ancestry.grandparent_command_line.is_some())
+        .then(|| Box::new(ancestry))
+}
+
 fn parse_optional_u32(value: Option<&str>) -> Option<u32> {
     value.and_then(|value| value.parse::<u32>().ok())
 }
@@ -831,6 +850,7 @@ fn mark_process_context_provenance(
     context: &ProcessContext,
     provenance: &Provenance,
 ) {
+    let ancestry = context.ancestry.as_deref();
     let derived_fields = [
         ("Image", context.image.is_some()),
         ("CommandLine", context.command_line.is_some()),
@@ -850,6 +870,18 @@ fn mark_process_context_provenance(
         ("IntegrityLevel", context.integrity_level.is_some()),
         ("User", context.user.is_some()),
         ("LogonId", context.logon_id.is_some()),
+        (
+            "GrandparentImage",
+            ancestry.is_some_and(|ancestry| ancestry.grandparent_image.is_some()),
+        ),
+        (
+            "GrandparentCommandLine",
+            ancestry.is_some_and(|ancestry| ancestry.grandparent_command_line.is_some()),
+        ),
+        (
+            "AncestorImages",
+            ancestry.is_some_and(|ancestry| !ancestry.images.is_empty()),
+        ),
     ];
 
     for (field, present) in derived_fields {
@@ -2371,6 +2403,76 @@ mod tests {
                 "{platform:?}"
             );
         }
+    }
+
+    #[test]
+    fn ancestors_outlive_their_removal_from_the_cache() {
+        let host = StubHost::new();
+        let normalizer = Normalizer::new(&host);
+        let mut parent = None;
+        for (pid, image) in [
+            (10, "/usr/bin/bash"),
+            (20, "/usr/bin/npm"),
+            (30, "/usr/bin/sh"),
+            (40, "/usr/bin/node"),
+        ] {
+            let event = ancestry_start(Platform::Linux, "ebpf", pid, image, parent);
+            normalizer.normalize(&event).unwrap();
+            parent = event.process_start_key;
+        }
+        let sh = ProcessStartKey {
+            pid: 30,
+            start_time: 3_000,
+        };
+
+        // Every ancestor exited, and its PID was taken over, two minutes ago.
+        let two_minutes_ago = SystemTime::now() - Duration::from_secs(120);
+        for pid in [10, 20, 30] {
+            let old_start = u64::from(pid) * 100;
+            let mut other = host.processes.get_metadata_by_key(pid, old_start).unwrap();
+            other.creation_time += 1;
+            other.image_name = "/usr/bin/unrelated".into();
+            host.processes.insert(pid, other, two_minutes_ago);
+            assert!(host.processes.get_metadata_by_key(pid, old_start).is_none());
+        }
+
+        let mut file = file_event(Platform::Linux, "ebpf", 40);
+        file.process_start_key = parent;
+        let mut event = normalizer.normalize(&file).unwrap();
+        normalizer.enrich_process_context(&mut event, file.process_start_key);
+        let view = event.field_view(FieldViewName::SYSMON);
+        let images = ["/usr/bin/sh", "/usr/bin/npm", "/usr/bin/bash"].map(String::from);
+        assert_eq!(
+            view.get("AncestorImages"),
+            Some(CanonicalValue::StringList(&images))
+        );
+        assert_eq!(event.get_field("ParentImage"), Some("/usr/bin/sh"));
+        assert_eq!(event.get_field("GrandparentImage"), Some("/usr/bin/npm"));
+        assert_eq!(
+            event.get_field("GrandparentCommandLine"),
+            Some("/usr/bin/npm --fixture")
+        );
+
+        // The process now runs another program. Its parent stays the one it
+        // was forked from, which can no longer be looked up.
+        let mut exec = ancestry_start(Platform::Linux, "ebpf", 40, "/usr/bin/curl", Some(sh));
+        exec.process_start_key = Some(ProcessStartKey {
+            pid: 40,
+            start_time: 9_000,
+        });
+        let event = normalizer.normalize(&exec).unwrap();
+        assert_eq!(
+            event
+                .field_view(FieldViewName::SYSMON)
+                .get("AncestorImages"),
+            Some(CanonicalValue::StringList(&images))
+        );
+        assert_eq!(event.get_field("ParentImage"), Some("/usr/bin/sh"));
+        assert_eq!(
+            event.get_field("ParentCommandLine"),
+            Some("/usr/bin/sh --fixture")
+        );
+        assert!(event.provenance.has("ParentImage", Fidelity::Derived));
     }
 
     #[test]

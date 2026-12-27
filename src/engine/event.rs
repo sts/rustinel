@@ -47,11 +47,11 @@ impl<'a> RsigmaEvent<'a> {
     /// The selected detection view as a flat JSON object.
     fn field_map(&self) -> serde_json::Map<String, Value> {
         let mut map = serde_json::Map::new();
-        for mapping in
-            self.view.mappings().iter().filter(|mapping| {
-                mapping.enumerate && !matches!(mapping.name, "timestamp" | "EventID")
-            })
-        {
+        for mapping in self.view.mappings().iter().filter(|mapping| {
+            mapping.enumerate
+                && !matches!(mapping.name, "timestamp" | "EventID")
+                && !self.event.comes_from_process_context(mapping.canonical)
+        }) {
             let Some(value) = self.view_get(mapping.name) else {
                 continue;
             };
@@ -204,7 +204,10 @@ impl Event for RsigmaEvent<'_> {
         }
         self.visit_dns_alias(visit);
         self.view.visit_mapped(self.contract, |mapping, value| {
-            if mapping.enumerate && !matches!(mapping.name, "timestamp" | "EventID") {
+            if mapping.enumerate
+                && !matches!(mapping.name, "timestamp" | "EventID")
+                && !self.event.comes_from_process_context(mapping.canonical)
+            {
                 match value {
                     CanonicalValue::String(value) => visit(value),
                     CanonicalValue::Strs(values) => values.iter().for_each(|value| visit(value)),

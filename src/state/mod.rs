@@ -10,7 +10,7 @@ mod process;
 mod sid;
 
 pub use dns::{DnsCache, DnsEntry};
-pub use process::{ProcessCache, ProcessMetadata};
+pub use process::{Ancestor, Ancestors, ProcessCache, ProcessMetadata};
 pub use sid::SidCache;
 
 #[cfg(all(windows, test))]

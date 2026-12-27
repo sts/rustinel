@@ -137,9 +137,9 @@ These count fields, not rules: a rule that references a `Never` field inside an 
 
 | View | Platform | Always | Conditional | Never |
 | --- | --- | ---: | ---: | ---: |
-| `sysmon` | windows | 225 | 1172 | 70 |
-| `sysmon` | linux | 142 | 165 | 59 |
-| `sysmon` | macos | 27 | 31 | 28 |
+| `sysmon` | windows | 225 | 1262 | 70 |
+| `sysmon` | linux | 142 | 246 | 59 |
+| `sysmon` | macos | 27 | 79 | 28 |
 | `auditd` | linux | 15 | 23 | 47 |
 
 The complete machine-readable baseline is [`compatibility/field-availability.json`](https://github.com/Karib0u/rustinel/blob/main/compatibility/field-availability.json).

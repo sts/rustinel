@@ -70,6 +70,31 @@ impl CanonicalEventHandler for CanonicalEventDispatcher {
             "Event received"
         );
 
+        // The same canonical detector service is used by replay.
+        let detectors = self
+            .detection
+            .as_ref()
+            .map(|detection| EventDetectors::snapshot(&detection.detectors));
+
+        // A recording must replay against rules that are not known yet, so it
+        // always holds the process behind an event.
+        let with_context;
+        let event = if event.normalized().takes_process_context()
+            && (self.capture.is_some()
+                || detectors
+                    .as_ref()
+                    .is_some_and(|detectors| detectors.needs_process_context(event)))
+        {
+            let mut copy = event.clone();
+            let key = copy.process_start_key;
+            self.host_state
+                .enrich_process_context(copy.normalized_mut(), key);
+            with_context = copy;
+            &with_context
+        } else {
+            event
+        };
+
         let normalized_event = event.normalized();
         tracing::trace!(target: TARGET_ENGINE, "Canonical event received");
 
@@ -85,13 +110,12 @@ impl CanonicalEventHandler for CanonicalEventDispatcher {
             capture.record(event);
         }
 
-        let Some(detection) = &self.detection else {
+        let (Some(detection), Some(detectors)) = (&self.detection, detectors) else {
             return;
         };
 
-        // The same canonical detector service is used by replay. An event
-        // whose deferred pass is pending leaves those rules to that pass.
-        let detectors = EventDetectors::snapshot(&detection.detectors);
+        // An event whose deferred pass is pending leaves those rules to that
+        // pass.
         let pass = if event.deferred_pass_pending() {
             DetectionPass::Admission
         } else {

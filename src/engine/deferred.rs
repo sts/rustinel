@@ -259,7 +259,7 @@ fn hashes_value_needs(values: &[SigmaValue]) -> ArtifactFieldNeeds {
 
 /// Mirror RSigma's filter targeting: by rule id or title, restricted to rules
 /// whose logsource the filter's logsource contains.
-fn filter_applies(filter: &FilterRule, rule: &SigmaRule) -> bool {
+pub(super) fn filter_applies(filter: &FilterRule, rule: &SigmaRule) -> bool {
     let targeted = match &filter.rules {
         // The loader rejects untargeted filters, so they never apply.
         FilterRuleTarget::Any => false,

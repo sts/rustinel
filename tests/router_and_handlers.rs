@@ -3,7 +3,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{process_start_event, SigmaFixture, TestNormalizer, TEST_PID};
+use common::{file_create_event, process_start_event, SigmaFixture, TestNormalizer, TEST_PID};
 use rustinel::utils::hash_command_line;
 use rustinel::{
     alerts::AlertSink,
@@ -67,6 +67,75 @@ async fn router_invokes_sigma_handler_and_writes_alert() {
     let contents = std::fs::read_to_string(output).expect("read alert output");
     assert_eq!(contents.lines().count(), 1);
     assert!(contents.contains("\"rule.name\":\"Test Process Curl\""));
+    assert!(contents.contains("\"edr.rule.engine\":\"Sigma\""));
+}
+
+#[tokio::test]
+async fn file_rules_match_the_parent_of_the_acting_process() {
+    let fixture = SigmaFixture::new();
+    fixture.write_rule(
+        "file_parent.yml",
+        r#"title: File From Shell Child
+logsource:
+  product: linux
+  category: file_event
+detection:
+  selection:
+    ParentImage|endswith: /bash
+    CommandLine|contains: example.test
+  condition: selection
+level: high
+"#,
+    );
+    let mut sigma = Engine::new_for_platform(Platform::Linux);
+    sigma
+        .load_rules(fixture.rules_dir())
+        .expect("load sigma rule");
+
+    let yara_fixture = common::YaraFixture::new();
+    let detectors = DetectorStore::new(
+        Arc::new(sigma),
+        Arc::new(Scanner::new(yara_fixture.rules_dir()).expect("empty yara scanner")),
+        Arc::new(IocEngine::disabled()),
+    );
+
+    let tempdir = tempfile::tempdir().expect("create alerts tempdir");
+    let output = tempdir.path().join("alerts.ndjson");
+    let file = std::fs::File::create(&output).expect("create alert output");
+    let (writer, guard) = tracing_appender::non_blocking(file);
+    let (response, response_handle) = rustinel::response::ResponseEngine::new(std::sync::Arc::new(
+        arc_swap::ArcSwap::from(std::sync::Arc::new(ResponseConfig {
+            enabled: false,
+            prevention_enabled: false,
+            min_severity: "critical".to_string(),
+            channel_capacity: 4,
+            allowlist_images: Vec::new(),
+            allowlist_paths: Vec::new(),
+        })),
+    ));
+
+    let harness = TestNormalizer::new();
+    let handler = CanonicalEventDispatcher::detecting(
+        Arc::clone(&harness.host_state),
+        DetectionPipeline {
+            detectors,
+            alert_sink: AlertSink::new(writer),
+            response_engine: response,
+        },
+    );
+
+    let mut router = SensorEventRouter::new();
+    router.register_handler(Box::new(handler));
+    router.route_raw_event(&harness.host_state, &process_start_event(Platform::Linux));
+    router.route_raw_event(&harness.host_state, &file_create_event(Platform::Linux));
+
+    drop(router);
+    drop(guard);
+    response_handle.abort();
+
+    let contents = std::fs::read_to_string(output).expect("read alert output");
+    assert_eq!(contents.lines().count(), 1);
+    assert!(contents.contains("\"rule.name\":\"File From Shell Child\""));
     assert!(contents.contains("\"edr.rule.engine\":\"Sigma\""));
 }
 

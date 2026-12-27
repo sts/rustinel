@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::vocab::ProcessStartKey;
@@ -53,6 +53,39 @@ pub struct ProcessMetadata {
     pub current_directory: Option<String>,
     /// Process integrity level
     pub integrity_level: Option<String>,
+    /// Observed ancestors as they were when the process started, parent first.
+    /// They stay available after the ancestors have left the cache.
+    pub ancestors: Ancestors,
+}
+
+/// At most [`MAX_ANCESTORS`] entries, shared between the processes below them.
+pub type Ancestors = Arc<[Arc<Ancestor>]>;
+
+/// What a process keeps of one of its ancestors.
+#[derive(Debug)]
+pub struct Ancestor {
+    pub image: String,
+    pub command_line: Option<String>,
+    /// Limitations of `Image` and `CommandLine`.
+    pub provenance: crate::models::Provenance,
+}
+
+impl ProcessMetadata {
+    /// The ancestors of a process started by this one: this process, then its
+    /// own nearest ancestors.
+    pub(crate) fn ancestors_for_child(&self) -> Ancestors {
+        let mut provenance = crate::models::Provenance::default();
+        provenance.inherit(&self.provenance, "Image", "Image");
+        provenance.inherit(&self.provenance, "CommandLine", "CommandLine");
+        let parent = Arc::new(Ancestor {
+            image: self.image_name.clone(),
+            command_line: self.command_line.clone(),
+            provenance,
+        });
+        std::iter::once(parent)
+            .chain(self.ancestors.iter().take(MAX_ANCESTORS - 1).cloned())
+            .collect()
+    }
 }
 
 /// Thread-safe cache for process metadata
@@ -184,6 +217,7 @@ impl ProcessCache {
                 file_version,
                 current_directory,
                 integrity_level,
+                ancestors: Ancestors::default(),
             },
             SystemTime::now(),
         );
@@ -237,6 +271,7 @@ impl ProcessCache {
             return false;
         };
 
+        let ancestors = parent.ancestors_for_child();
         let parent_image = parent.image_name.clone();
         let parent_exec_path = parent.exec_path.clone();
         let parent_command_line = parent.command_line.clone();
@@ -259,6 +294,7 @@ impl ProcessCache {
                 parent_exec_path,
                 parent_command_line,
                 provenance,
+                ancestors,
                 ..parent
             },
             SystemTime::now(),
@@ -266,47 +302,15 @@ impl ProcessCache {
         true
     }
 
-    /// Follow exact parent identities with both tables locked in lifecycle order.
-    /// The visitor receives zero-based depth (zero is the direct parent).
-    pub(crate) fn visit_ancestors(
-        &self,
-        child: ProcessStartKey,
-        parent: ProcessStartKey,
-        observed_at: SystemTime,
-        mut visit: impl FnMut(usize, &ProcessMetadata),
-    ) {
-        let now = epoch_secs(observed_at);
+    /// Ancestors saved by the live generation of `pid`, when it has the same
+    /// parent. A process that runs a new program long after its parent exited
+    /// keeps them this way.
+    pub(crate) fn saved_ancestors(&self, pid: u32, parent: ProcessStartKey) -> Option<Ancestors> {
         let cache = self.cache.read().unwrap();
-        let mut graveyard = None;
-        let mut seen = [child; MAX_ANCESTORS + 1];
-        let mut key = parent;
-        for depth in 0..MAX_ANCESTORS {
-            if seen[..=depth].contains(&key) {
-                break;
-            }
-            let identity = (key.pid, key.start_time);
-            let ancestor = cache.entries.get(&identity).or_else(|| {
-                graveyard
-                    .get_or_insert_with(|| self.graveyard.read().unwrap())
-                    .entries
-                    .get(&identity)
-                    .filter(|entry| now.saturating_sub(entry.death_time) <= GRAVEYARD_TTL_SECS)
-                    .map(|entry| &entry.metadata)
-            });
-            let Some(ancestor) = ancestor else {
-                break;
-            };
-            visit(depth, ancestor);
-            seen[depth + 1] = key;
-            let (Some(pid), Some(start_time)) = (ancestor.parent_pid, ancestor.parent_start_time)
-            else {
-                break;
-            };
-            key = ProcessStartKey {
-                pid,
-                start_time: start_time.get(),
-            };
-        }
+        let current = cache.entries.get(&(pid, *cache.by_pid.get(&pid)?))?;
+        (current.parent_pid == Some(parent.pid)
+            && current.parent_start_time.map(NonZeroU64::get) == Some(parent.start_time))
+        .then(|| current.ancestors.clone())
     }
 
     /// Remove a process from the cache (called on process exit)
@@ -535,68 +539,38 @@ mod tests {
         ProcessStartKey { pid, start_time }
     }
 
-    fn ancestor_times(
-        cache: &ProcessCache,
-        child: ProcessStartKey,
-        parent: ProcessStartKey,
-        observed_at: SystemTime,
-    ) -> Vec<u64> {
-        let mut times = Vec::new();
-        cache.visit_ancestors(child, parent, observed_at, |_, ancestor| {
-            times.push(ancestor.creation_time);
-        });
-        times
-    }
-
     #[test]
-    fn ancestry_stops_at_eight_even_with_more_cached_forks() {
+    fn a_fork_saves_its_nearest_eight_ancestors() {
         let cache = ProcessCache::new();
         add_process(&cache, 1, 1);
         for pid in 2..=12 {
+            // A new image per generation, so the order is visible.
             assert!(cache.inherit(pid, pid.into(), pid - 1, (pid - 1).into()));
+            let mut process = cache.get_metadata_by_key(pid, pid.into()).unwrap();
+            process.image_name = format!("process-{pid}");
+            cache.insert(pid, process, SystemTime::now());
         }
-        assert_eq!(
-            ancestor_times(&cache, key(13, 13), key(12, 12), SystemTime::now()),
-            (5..=12).rev().collect::<Vec<_>>()
-        );
+        let youngest = cache.get_metadata_by_key(12, 12).unwrap();
+        let images: Vec<_> = youngest.ancestors.iter().map(|a| a.image.clone()).collect();
+        let expected: Vec<_> = (4..=11).rev().map(|pid| format!("process-{pid}")).collect();
+        assert_eq!(images, expected);
+        // Entries above the parent are shared, not copied.
+        let parent = cache.get_metadata_by_key(11, 11).unwrap();
+        assert!(Arc::ptr_eq(&youngest.ancestors[1], &parent.ancestors[0]));
     }
 
     #[test]
-    fn ancestry_stops_before_revisiting_an_identity() {
+    fn saved_ancestors_belong_to_one_parent_generation() {
         let cache = ProcessCache::new();
         add_process(&cache, 1, 100);
         assert!(cache.inherit(2, 200, 1, 100));
-        assert!(cache.inherit(1, 100, 2, 200)); // Malformed linkage.
-        let now = SystemTime::now();
-        assert_eq!(
-            ancestor_times(&cache, key(3, 300), key(2, 200), now),
-            [200, 100]
-        );
-        assert_eq!(ancestor_times(&cache, key(1, 100), key(2, 200), now), [200]);
-        assert!(ancestor_times(&cache, key(2, 200), key(2, 200), now).is_empty());
-    }
-
-    #[test]
-    fn ancestry_uses_retired_generations_until_ttl_then_stops_at_the_gap() {
-        let cache = ProcessCache::new();
-        let observed_at = UNIX_EPOCH + std::time::Duration::from_secs(1_000);
-        add_process(&cache, 1, 100);
-        assert!(cache.inherit(2, 200, 1, 100));
-        let mut replacement = cache.get_metadata_by_key(1, 100).unwrap();
-        replacement.creation_time = 300;
-        cache.insert(1, replacement, observed_at);
-
-        // The same PID at a different generation can also be the descendant.
-        let at_ttl = observed_at + std::time::Duration::from_secs(GRAVEYARD_TTL_SECS);
-        assert_eq!(
-            ancestor_times(&cache, key(1, 300), key(2, 200), at_ttl),
-            [200, 100]
-        );
-        let past_ttl = at_ttl + std::time::Duration::from_secs(1);
-        assert_eq!(
-            ancestor_times(&cache, key(1, 300), key(2, 200), past_ttl),
-            [200]
-        );
+        assert_eq!(cache.saved_ancestors(2, key(1, 100)).unwrap().len(), 1);
+        // The same parent PID in another generation is another process.
+        assert!(cache.saved_ancestors(2, key(1, 300)).is_none());
+        assert!(cache.saved_ancestors(3, key(1, 100)).is_none());
+        // The PID now belongs to a process without a known parent.
+        add_process(&cache, 2, 400);
+        assert!(cache.saved_ancestors(2, key(1, 100)).is_none());
     }
 
     #[test]

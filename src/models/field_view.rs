@@ -458,6 +458,11 @@ fn mapping(view: FieldViewName, name: &str) -> Option<&'static FieldMapping> {
         .map(|index| &mappings[index])
 }
 
+/// The canonical field `name` maps to in `view`.
+pub(crate) fn canonical_field(view: FieldViewName, name: &str) -> Option<CanonicalField> {
+    mapping(view, name).map(|mapping| mapping.canonical)
+}
+
 /// The name a contract lists `name` under.
 ///
 /// Contracts record each field once, under its enumerated name.

@@ -85,7 +85,7 @@ async fn capture_records_every_normalized_event_in_order() {
 }
 
 #[tokio::test]
-async fn capture_records_canonical_events_without_alert_enrichment() {
+async fn capture_records_the_process_behind_an_event() {
     let temp = tempfile::tempdir().expect("tempdir");
     let payload = temp.path().join("session.ndjson");
     let recorder =
@@ -96,8 +96,8 @@ async fn capture_records_canonical_events_without_alert_enrichment() {
         CanonicalEventDispatcher::recording(Arc::clone(&harness.host_state), recorder.sink());
     let mut router = SensorEventRouter::new();
     router.register_handler(Box::new(handler));
-    // A process start first, so the cache holds context the alert path would
-    // otherwise graft onto the later non-process events.
+    // A process start first, so the cache can describe the process behind the
+    // later event. No rules are loaded: replay may bring some that read it.
     router.route_raw_event(&harness.host_state, &process_start_event(Platform::Linux));
     router.route_raw_event(&harness.host_state, &dns_query_event(Platform::Linux));
     drop(router);
@@ -107,9 +107,9 @@ async fn capture_records_canonical_events_without_alert_enrichment() {
     let events = read_lines(&payload);
     let dns = events.last().expect("dns event recorded");
     assert_eq!(dns["category"], "Dns");
-    assert!(
-        dns.get("process_context").is_none(),
-        "alert-only process context must not be baked into a recording: {dns}"
+    assert_eq!(
+        dns["process_context"]["ParentImage"], "/usr/bin/bash",
+        "replay needs the process behind the event: {dns}"
     );
     assert_eq!(dns["provenance"][0]["field"], "Image");
     assert_eq!(dns["provenance"][0]["fidelity"], "derived");

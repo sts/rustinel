@@ -46,6 +46,11 @@ impl EventDetectors {
         }
     }
 
+    /// Whether a loaded rule reads the process behind this event.
+    pub(crate) fn needs_process_context(&self, event: &CanonicalEvent) -> bool {
+        self.sigma.needs_process_context(event.normalized())
+    }
+
     /// Evaluate one normalized event.
     ///
     /// Returns the selected Sigma detection, any Sigma correlations, and IOC

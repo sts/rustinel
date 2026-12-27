@@ -136,6 +136,15 @@ Its pinned field contract checks compatibility with the certified engine.
 Rules that require unavailable telemetry stay in the repository's preview collection until they can fire.
 Atomic tests exercise real telemetry and verify matching alerts; see the [atomic test guide](https://github.com/Karib0u/rustinel-rules/blob/main/tests/atomic/README.md).
 
+## Process behind an event
+
+File, network, and DNS rules can also select on the command line, parent, ancestors, and login of the process that caused the event.
+The fields are `CommandLine`, `CurrentDirectory`, `ParentProcessId`, `ParentImage`, `ParentCommandLine`, `GrandparentImage`, `GrandparentCommandLine`, `AncestorImages`, `LogonId` (Windows and Linux), `IntegrityLevel` (Windows).
+For example, `AncestorImages|endswith: /node` on a `file_event` rule finds files written by anything that npm started.
+Sysmon does not have these fields on these events.
+They come from Rustinel's process cache and are absent when it does not know the process, so a `not` filter on them also passes events of unknown processes.
+Keyword searches do not cover them, and recordings made before they existed cannot match rules on them.
+
 ## Next steps
 
 - [Test rules with replay](replay.md) against recorded activity.

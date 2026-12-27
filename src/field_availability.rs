@@ -277,6 +277,59 @@ const ANCESTOR_IMAGES: FieldContract = derived(
     "the process cache can supply images from a chain of up to eight stable ancestor identities",
 );
 
+/// Process context on file, network, and DNS events.
+const SINCE_PROCESS_CONTEXT: Option<&str> = Some(UNRELEASED);
+const CONTEXT_COMMAND_LINE: FieldContract = derived(
+    "CommandLine",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its command line is known",
+);
+const CONTEXT_CURRENT_DIRECTORY: FieldContract = derived(
+    "CurrentDirectory",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its working directory is known",
+);
+const CONTEXT_LOGON_ID: FieldContract = derived(
+    "LogonId",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its login is known",
+);
+const CONTEXT_PARENT_PROCESS_ID: FieldContract = derived(
+    "ParentProcessId",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its parent is known",
+);
+const CONTEXT_PARENT_IMAGE: FieldContract = derived(
+    "ParentImage",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its parent image is known",
+);
+const CONTEXT_PARENT_COMMAND_LINE: FieldContract = derived(
+    "ParentCommandLine",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its parent command line is known",
+);
+const CONTEXT_GRANDPARENT_IMAGE: FieldContract = derived(
+    "GrandparentImage",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its grandparent image is known",
+);
+const CONTEXT_GRANDPARENT_COMMAND_LINE: FieldContract = derived(
+    "GrandparentCommandLine",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its grandparent command line is known",
+);
+const CONTEXT_ANCESTOR_IMAGES: FieldContract = derived(
+    "AncestorImages",
+    SINCE_PROCESS_CONTEXT,
+    "the process cache can supply images from a chain of up to eight ancestors of the process behind the event",
+);
+const CONTEXT_INTEGRITY_LEVEL: FieldContract = derived(
+    "IntegrityLevel",
+    SINCE_PROCESS_CONTEXT,
+    "the process behind the event is in the process cache and its integrity level is known",
+);
+
 const WINDOWS_PROCESS_ACCESS: &[FieldContract] = &[
     never("Channel", SINCE_PROCESS_ACCESS, "the real-time audit trace is routed by provider and event ID"),
     always("DesiredAccess", SINCE_PROCESS_ACCESS),
@@ -564,6 +617,16 @@ const WINDOWS_DRIVER_LOAD: &[FieldContract] = &[
 ];
 
 const WINDOWS_NETWORK: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_LOGON_ID,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
+    CONTEXT_INTEGRITY_LEVEL,
     always_value(
         "Channel",
         SINCE_WINDOWS_CHANNEL,
@@ -610,6 +673,16 @@ const WINDOWS_NETWORK: &[FieldContract] = &[
 ];
 
 const WINDOWS_FILE: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_LOGON_ID,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
+    CONTEXT_INTEGRITY_LEVEL,
     always_value(
         "Channel",
         SINCE_WINDOWS_CHANNEL,
@@ -693,6 +766,16 @@ const WINDOWS_REGISTRY: &[FieldContract] = &[
 ];
 
 const WINDOWS_DNS: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_LOGON_ID,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
+    CONTEXT_INTEGRITY_LEVEL,
     never(
         "QueryTruncated",
         SINCE_DNS_TRUNCATION,
@@ -1992,6 +2075,15 @@ const LINUX_PROCESS: &[FieldContract] = &[
 ];
 
 const LINUX_NETWORK: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_LOGON_ID,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
     always("DestinationIp", SINCE_BASELINE),
     always("DestinationPort", SINCE_BASELINE),
     always("ProcessId", SINCE_BASELINE),
@@ -2033,6 +2125,15 @@ const SINCE_LINUX_SOCKET_ACTIONS: Option<&str> = Some("1.12.0");
 macro_rules! linux_socket_fields {
     ($($field:expr),+ $(,)?) => {
         &[
+            CONTEXT_COMMAND_LINE,
+            CONTEXT_CURRENT_DIRECTORY,
+            CONTEXT_LOGON_ID,
+            CONTEXT_PARENT_PROCESS_ID,
+            CONTEXT_PARENT_IMAGE,
+            CONTEXT_PARENT_COMMAND_LINE,
+            CONTEXT_GRANDPARENT_IMAGE,
+            CONTEXT_GRANDPARENT_COMMAND_LINE,
+            CONTEXT_ANCESTOR_IMAGES,
             always("Action", SINCE_LINUX_SOCKET_ACTIONS),
             always("ProcessId", SINCE_LINUX_SOCKET_ACTIONS),
             conditional(
@@ -2131,6 +2232,15 @@ const LINUX_FILE_SOURCE: &str =
     "native file syscall tracepoints (io_uring and IA32 activity counts depend on kernel support)";
 
 const LINUX_FILE: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_LOGON_ID,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
     always("TargetFilename", SINCE_BASELINE),
     always("ProcessId", SINCE_BASELINE),
     conditional(
@@ -2358,6 +2468,15 @@ macro_rules! auth_contract {
 }
 
 const LINUX_DNS: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_LOGON_ID,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
     conditional(
         "QueryTruncated",
         SINCE_DNS_TRUNCATION,
@@ -2524,6 +2643,14 @@ const MACOS_PROCESS: &[FieldContract] = &[
 ];
 
 const MACOS_FILE: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
     always("TargetFilename", SINCE_1_1_0),
     always("ProcessId", SINCE_1_1_0),
     always("User", SINCE_1_1_0),
@@ -2551,6 +2678,14 @@ const MACOS_FILE: &[FieldContract] = &[
 ];
 
 const MACOS_NETWORK: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
     always("DestinationIp", SINCE_1_1_0),
     always("SourceIp", SINCE_1_1_0),
     always("DestinationPort", SINCE_1_1_0),
@@ -2584,6 +2719,14 @@ const MACOS_NETWORK: &[FieldContract] = &[
 ];
 
 const MACOS_DNS: &[FieldContract] = &[
+    CONTEXT_COMMAND_LINE,
+    CONTEXT_CURRENT_DIRECTORY,
+    CONTEXT_PARENT_PROCESS_ID,
+    CONTEXT_PARENT_IMAGE,
+    CONTEXT_PARENT_COMMAND_LINE,
+    CONTEXT_GRANDPARENT_IMAGE,
+    CONTEXT_GRANDPARENT_COMMAND_LINE,
+    CONTEXT_ANCESTOR_IMAGES,
     never(
         "QueryTruncated",
         SINCE_DNS_TRUNCATION,

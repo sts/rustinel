@@ -14,6 +14,7 @@ use rsigma_parser::{FilterRuleTarget, Level, SigmaCollection, Status};
 
 use super::deferred::DeferredRules;
 use super::logsource::logsource_key;
+use super::process_context::ProcessContextRules;
 use super::LogSourceKey;
 use crate::models::{MatchDebugLevel, NormalizedEvent, SigmaRuleMetadata};
 use crate::vocab::ProcessStartKey;
@@ -130,6 +131,8 @@ pub(crate) struct RuleStore {
     synthetic_detection_ids: std::collections::HashSet<(String, String)>,
     /// Rules evaluated only after artifact resolution.
     deferred: DeferredRules,
+    /// Rules that read the process behind a file, network, or DNS event.
+    process_context: ProcessContextRules,
 }
 
 impl RuleStore {
@@ -149,6 +152,7 @@ impl RuleStore {
             metadata: HashMap::new(),
             synthetic_detection_ids: std::collections::HashSet::new(),
             deferred: DeferredRules::default(),
+            process_context: ProcessContextRules::default(),
         }
     }
 
@@ -186,6 +190,11 @@ impl RuleStore {
     /// Rules that only the deferred pass evaluates.
     pub(crate) fn deferred(&self) -> &DeferredRules {
         &self.deferred
+    }
+
+    /// Rules that read the process behind a file, network, or DNS event.
+    pub(crate) fn process_context(&self) -> &ProcessContextRules {
+        &self.process_context
     }
 
     /// Per-logsource loaded-rule counts, for engine stats.
@@ -253,6 +262,8 @@ impl RuleStore {
         self.synthetic_detection_ids.extend(synthetic_ids);
         self.deferred
             .extend(DeferredRules::classify(&compiled_collection));
+        self.process_context
+            .extend(ProcessContextRules::classify(&compiled_collection));
 
         for rule in &collection.rules {
             *self

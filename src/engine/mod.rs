@@ -24,6 +24,7 @@ mod event;
 mod handler;
 mod loader;
 mod logsource;
+mod process_context;
 mod stats;
 mod store;
 
@@ -551,6 +552,12 @@ impl Engine {
     /// no loaded rule selects on them for its logsource.
     pub fn deferred_field_needs(&self, event: &NormalizedEvent) -> ArtifactFieldNeeds {
         self.store.deferred().needs_for(event)
+    }
+
+    /// Whether a loaded rule for this event's logsource reads the command line,
+    /// parent, ancestors, or login user of the process behind it.
+    pub(crate) fn needs_process_context(&self, event: &NormalizedEvent) -> bool {
+        self.store.process_context().needed_for(event)
     }
 
     /// Compatibility alias for callers that used the pre-correlation name.

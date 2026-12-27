@@ -1137,6 +1137,7 @@ mod tests {
                     integrity_level: Some("System".to_string()),
                     user: Some(r"NT AUTHORITY\SYSTEM".to_string()),
                     logon_id: None,
+                    ancestry: None,
                 }),
             },
             match_details: None,

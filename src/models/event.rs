@@ -1,5 +1,7 @@
 use super::dns_name;
-use super::{CanonicalField, CanonicalValue, EventFields, FieldView, FieldViewName};
+use super::{
+    CanonicalField, CanonicalValue, EventFields, FieldView, FieldViewName, ProcessAncestry,
+};
 use crate::vocab::Platform;
 use serde::{Deserialize, Serialize};
 
@@ -241,7 +243,7 @@ pub struct NormalizedEvent {
     /// Native short name, kept separate from the executable path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub process_name: Option<String>,
-    /// Optional process context for non-process events (alert enrichment only)
+    /// The process behind a non-process event. See [`ProcessContext`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub process_context: Option<ProcessContext>,
 }
@@ -303,7 +305,10 @@ impl<'de> Deserialize<'de> for NormalizedEvent {
     }
 }
 
-/// Cached process context used to enrich alerts for non-process events
+/// Cached process context of non-process events.
+///
+/// Alerts always get it. File, network, and DNS events get it before detection
+/// when a loaded rule reads one of its fields, and in every recording.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcessContext {
     #[serde(rename = "Image", skip_serializing_if = "Option::is_none")]
@@ -364,9 +369,80 @@ pub struct ProcessContext {
 
     #[serde(default, rename = "LogonId", skip_serializing_if = "Option::is_none")]
     pub logon_id: Option<String>,
+
+    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
+    pub ancestry: Option<Box<ProcessAncestry>>,
+}
+
+impl ProcessContext {
+    /// The fields rules can read on an event that only names its process.
+    fn value(&self, key: CanonicalField) -> Option<CanonicalValue<'_>> {
+        use CanonicalField as Field;
+
+        let ancestry = self.ancestry.as_deref();
+        match key {
+            Field::CommandLine => self.command_line.as_deref(),
+            Field::CurrentDirectory => self.current_directory.as_deref(),
+            Field::IntegrityLevel => self.integrity_level.as_deref(),
+            Field::LogonId => self.logon_id.as_deref(),
+            Field::ParentProcessId => self.parent_process_id.as_deref(),
+            Field::ParentImage => self.parent_image.as_deref(),
+            Field::ParentCommandLine => self.parent_command_line.as_deref(),
+            Field::GrandparentImage => ancestry?.grandparent_image.as_deref(),
+            Field::GrandparentCommandLine => ancestry?.grandparent_command_line.as_deref(),
+            Field::AncestorImages => {
+                let images = &ancestry?.images;
+                return (!images.is_empty()).then_some(CanonicalValue::StringList(images));
+            }
+            _ => None,
+        }
+        .map(CanonicalValue::String)
+    }
+}
+
+/// Whether [`ProcessContext::value`] supplies this field.
+const fn is_process_context_field(key: CanonicalField) -> bool {
+    matches!(
+        key,
+        CanonicalField::CommandLine
+            | CanonicalField::CurrentDirectory
+            | CanonicalField::IntegrityLevel
+            | CanonicalField::LogonId
+            | CanonicalField::ParentProcessId
+            | CanonicalField::ParentImage
+            | CanonicalField::ParentCommandLine
+            | CanonicalField::GrandparentImage
+            | CanonicalField::GrandparentCommandLine
+            | CanonicalField::AncestorImages
+    )
+}
+
+/// Whether a rule field of this name reads process context on an event that
+/// [takes it](NormalizedEvent::takes_process_context).
+pub(crate) fn is_process_context_field_name(name: &str) -> bool {
+    super::field_view::canonical_field(FieldViewName::SYSMON, name)
+        .is_some_and(is_process_context_field)
 }
 
 impl NormalizedEvent {
+    /// Whether rules read the acting process of this event from
+    /// [`process_context`](Self::process_context).
+    pub(crate) fn takes_process_context(&self) -> bool {
+        matches!(
+            self.fields,
+            EventFields::FileEvent(_)
+                | EventFields::NetworkConnection(_)
+                | EventFields::DnsQuery(_)
+        )
+    }
+
+    /// Whether `key` reaches this event through its process context. Such a
+    /// value is attached only when a rule names it, so keyword search, which
+    /// names no field, must not see it.
+    pub(crate) fn comes_from_process_context(&self, key: CanonicalField) -> bool {
+        self.takes_process_context() && is_process_context_field(key)
+    }
+
     /// Reject evidence attached to absent values. Used at the canonical boundary
     /// in debug builds and available to recording/diagnostic consumers.
     pub fn validate_provenance(&self) -> Result<(), String> {
@@ -528,6 +604,10 @@ impl NormalizedEvent {
                 return crate::field_availability::channel_for_event(view, self).map(Value::String);
             }
             _ => {}
+        }
+
+        if self.comes_from_process_context(key) {
+            return self.process_context.as_ref()?.value(key);
         }
 
         match &self.fields {

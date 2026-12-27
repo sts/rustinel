@@ -114,6 +114,7 @@ fn seed_inner(bpf: &mut Ebpf, host: &HostState, snapshot: &mut InventorySnapshot
                 file_version: None,
                 current_directory: details.current_directory,
                 integrity_level: None,
+                ancestors: Default::default(),
             },
             std::time::SystemTime::now(),
         );

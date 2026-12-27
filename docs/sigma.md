@@ -183,9 +183,9 @@ Rustinel maps those names to canonical event accessors after collection, so sens
 | Image load, Windows only | `ImageLoaded`, `Image`, `ProcessId`, `OriginalFileName`, `Product`, `Description`, `Company`, `FileVersion`, `Hashes`, `Imphash`, `Signed`, `Signature`, `SignatureStatus` |
 | Process, Linux only | `ExecPath`, `ParentExecPath`, `ExecMemfd`, `ExecUnlinked`, `ExecSuid`, `ExecSgid`, `ImageSource`, `ImageTruncated`, `CgroupId`, `CgroupPath`, `ContainerId`, `ContainerRuntime` |
 | Process, macOS only | `PreExecImage`, `Script`, `Signed`, `SignatureStatus`, `SigningId`, `TeamId`, `CdHash`, `CodeSigningFlags`, `IsPlatformBinary` |
-| Network | `DestinationIp`, `DestinationPort`, `DestinationHostname`, `SourceIp`, `SourcePort`, `Protocol`, `Initiated` |
-| File | `TargetFilename`, `SourceFilename` (rename), `Image`, `ProcessId`, `User`, `PathTruncated` |
-| DNS | `QueryName`, `QueryResults`, `RecordType`, or the aliases `query`, `answer`, `record_type` |
+| Network | `DestinationIp`, `DestinationPort`, `DestinationHostname`, `SourceIp`, `SourcePort`, `Protocol`, `Initiated`, and [process fields](rule-development.md#process-behind-an-event) |
+| File | `TargetFilename`, `SourceFilename` (rename), `Image`, `ProcessId`, `User`, `PathTruncated`, and [process fields](rule-development.md#process-behind-an-event) |
+| DNS | `QueryName`, `QueryResults`, `RecordType`, or the aliases `query`, `answer`, `record_type`, and [process fields](rule-development.md#process-behind-an-event) |
 | DNS, derived | `QueryRegisteredDomain`, `QueryLabelCount`, `QueryLongestLabel`, `QueryNameLength` |
 | Service (7045) | `ServiceName`, `ImagePath` (also `ServiceFileName`), `ServiceType`, `StartType`, `AccountName`, `Provider_Name` |
 | Defender Operational | `Provider_Name` and the native fields for each event ID, including `Old Value`, `New Value`, `Feature Name`, `Threat Name`, and `Path`. Rule aliases such as `OldValue`, `NewValue`, `Feature_Name`, and `ThreatName` are also available. Detections (1116 and 1117) also carry `Signature` (the threat name) and `Filename` (the first `file:_` resource of `Path`, without the prefix), which is what SigmaHQ's `category: antivirus` rules select on. |
@@ -232,10 +232,10 @@ Things that differ from Sysmon:
 
 ### Process ancestry
 
-`GrandparentImage`, `GrandparentCommandLine`, and `AncestorImages` are Rustinel extensions in the `sysmon` view for `process_creation` on Windows, Linux, and macOS.
+`GrandparentImage`, `GrandparentCommandLine`, and `AncestorImages` are Rustinel extensions in the `sysmon` view on Windows, Linux, and macOS, for `process_creation` and for file, network, and DNS events.
 `AncestorImages` contains up to eight cached images in nearest-first order, starting with the parent when its image is known.
 The grandparent fields describe the second process in the chain and are present only when its respective value is known.
-A missing or expired process identity ends the walk.
+Ancestors are recorded when a process starts and stay available after they exit; the list ends at the first process Rustinel did not see.
 Startup inventory can supply an image, but its parent PID alone cannot extend the chain.
 
 ```yaml

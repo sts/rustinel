@@ -10,32 +10,38 @@ The array contains known images from the nearest eight ancestors in order, inclu
 Eight levels cover multiple intermediates while keeping the work and output bounded.
 The process creation event records the values for replay.
 
-Process starts and fork inheritance retain the observed parent's start key alongside the existing parent PID.
-Normalization follows those exact identities in the live cache and in the retired cache for up to 60 seconds after retirement, subject to capacity.
-The walk stops before a repeated identity and at the first missing or expired link.
+Each cached process holds its ancestors as they were when it started.
+On a fork or a process start, the exact parent is looked up by PID and start key.
+The new list is that parent, followed by the first seven entries of the parent's own list.
+The list therefore stays complete after the ancestors exit, however long the process runs.
+A process whose parent was never seen has an empty list, and its descendants' lists end there.
 A replacement with the same PID cannot fill the gap.
 Captured values retain any known fidelity limitations from their source fields.
 
+A process can start another program long after its parent left the cache.
+It then keeps the list it already had, as long as the sensor still reports the same parent.
+`ParentImage` and `ParentCommandLine` come from that list too.
+
+An earlier version followed the parent links in the cache for each event.
+Exited processes stay there for 60 seconds, so a background process lost its grandparent and everything above it a minute after they exited.
+
 An inventory entry for a pre-agent process can contribute its cached image or command line when the sensor resolves the entry's stable identity.
-Its PID-only parent relationship ends the walk.
+Its PID-only parent relationship ends the list.
 A process missing from inventory or telemetry contributes no value.
 Inventory describes the process as seen at startup, and subsequent observations can update metadata for the same identity.
-A native identity that survives an exec can therefore expose the image currently held for that identity at normalization time.
+Where a native identity survives an exec, the list holds the image the ancestor had when the child started.
 This is a bounded view of observed host state.
 
 ## Cost
 
-The parent start key adds eight bytes per cached process (376 to 384 bytes measured on arm64).
-At the default cap of 65,536 entries in each of the live and retired caches, the extra metadata is 1 MiB across both tables before allocator and hash-table slack.
-Each walk takes one live-table read lock and, on the first live miss, one retired-table read lock.
-It checks at most eight keys with up to two hash lookups per key, and reuses the clock reading for the cache insert.
-It issues no OS process queries.
-Event enrichment copies only the known images and the grandparent command line.
+The entries above the parent are shared between a process and its descendants, so a process adds one entry for its parent and a list of up to eight references.
+On arm64 that is 16 bytes in the cached process, up to 80 bytes for the list, and 136 bytes for the entry plus the parent's image and command line.
+With 130 bytes of image and command line this comes to about 360 bytes per process, or 0.2 MB for 500 processes.
+With both the live and the retired table at their cap of 65,536 entries it would be about 47 MB, before allocator overhead.
+An exited ancestor's entry is freed when the last process that lists it leaves the cache.
 
-An optimized, single-threaded microbenchmark of the cache walk on an Apple M1 Max visited one live ancestor in about 39 ns and eight live ancestors in about 389 ns.
-Eight ancestors with the oldest retired took about 353 ns.
-Each figure is the median of seven batches of one million walks over the same cached chain.
-The visitor borrowed each image, so these figures isolate cache traversal from event allocation, Sigma evaluation, and lock contention.
+Building the list needs no lookup beyond the one for the parent, and it issues no OS process queries.
+Attaching the process context to a file event, all fields included, took 0.7 µs for a process without ancestors and 1.5 µs with eight (`cargo bench --bench process_context`, arm64).
 
 ## Sigma selectors
 
